@@ -1,0 +1,43 @@
+{
+  "app_name": "RupiahPulse Full-Stack Financial App",
+  "archetype": "ORGANIC & EARTHY / FINTECH REFINED",
+  "theme": "Light mode by default with gorgeous deep emerald and warm terracotta accents, high readability, beautiful cardless / clean density, Indonesian Rupiah (IDR) currency formatting.",
+  "typography": {
+    "headings": "Plus Jakarta Sans, sans-serif",
+    "body": "Inter, sans-serif",
+    "mono": "JetBrains Mono, monospace"
+  },
+  "colors": {
+    "primary": "#0F5132",
+    "primary_hover": "#146c43",
+    "accent_terracotta": "#C85A32",
+    "background": "#F8FAF9",
+    "surface": "#FFFFFF",
+    "border": "#E2E8F0",
+    "text_main": "#1E293B",
+    "text_muted": "#64748B",
+    "success": "#10B981",
+    "danger": "#EF4444"
+  },
+  "forbidden_color_check": "No teal green or teal blue (#1B93A4) used, no #7351B7 used.",
+  "image_urls": [
+    {
+      "category": "currency_rupiah",
+      "url": "https://images.unsplash.com/photo-1619149769183-01fc5bccc153?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzd8MHwxfHNlYXJjaHwxfHxpbmRvbmVzaWFuJTIwY3VycmVuY3klMjBydXBpYWglMjBtaW5pbWFsaXN0fGVufDB8fHx8MTc4NTI0MTUwN3ww&ixlib=rb-4.1.0&q=85",
+      "description": "Indonesian Rupiah banknote minimal stack"
+    }
+  ],
+  "key_features": [
+    "Email/Password Authentication with JWT & secure session storage",
+    "Cumulative Static Balance (Total Income - Total Expense across all time)",
+    "Universal Dynamic Transaction Form supporting Expense, Income, Investment, and Budget Limit configuration",
+    "Custom-Named Dynamic Pos/Tabs (user-created tabs stored in DB, filter history, charts, and budget tracker per tab)",
+    "Monthly Spending Limit Progress Bar & Smart Previous-Month Overspend Warning modal upon first login of the month",
+    "Recurring Bills Reminders & 7-day advance notification alert",
+    "Profile management, password reset flow, and data export"
+  ],
+  "accessibility_and_testing": {
+    "apca_contrast_checked": true,
+    "interactive_elements_test_id": "All buttons, tabs, inputs, and cards include robust data-testid attributes"
+  }
+}

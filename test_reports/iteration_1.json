@@ -1,0 +1,23 @@
+{
+  "summary": "Health endpoint and Expo mobile auth preview tested. Health passed; auth registration could not proceed to verification because configured email integration suppresses the development token.",
+  "backend_issues": {
+    "critical": [{"endpoint": "/api/auth/register", "issue": "With EMERGENT_EMAIL_KEY configured, response dev_verification_token is null. No accessible email delivery/token retrieval was available, so registration-to-verification-to-login could not be completed.", "priority": "HIGH"}],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [{"flow": "Registration and verification", "issue": "Could not complete verification in preview because UI only displays dev token when backend returns it; configured email path provides no in-app recovery/testing path.", "affected_testIDs": ["auth-submit"]}],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_regression_iteration.py", "/app/test_reports/pytest/pytest_results.xml", "/app/test_reports/auth-preview.png"],
+  "action_items": ["Verify Emergent email delivery or expose a secure development verification-token path for preview testing.", "Align frontend API configuration with required EXPO_BACKEND_URL (current code reads EXPO_PUBLIC_BACKEND_URL).", "Add testID attributes to auth inputs, transaction inputs, bill inputs, and profile/logout controls for reliable automated coverage.", "Fix dashboard limit selection: limits are sorted descending by date but limits[-1] selects the oldest record, not the latest."],
+  "critical_code_review_comments": ["Frontend uses EXPO_PUBLIC_BACKEND_URL instead of the specified EXPO_BACKEND_URL; current environment happens to define the former, but deployment contract is inconsistent.", "Registration, login, transaction, position, bill, and dashboard authenticated tests were blocked by unavailable verification token.", "No previous-month overspend warning/modal is implemented despite the requested feature.", "No bill deletion UI is present although the backend DELETE endpoint exists.", "Dashboard header date is hardcoded to RABU, 12 JUNI."],
+  "updated_files": ["/app/backend/tests/test_regression_iteration.py", "/app/test_reports/pytest/pytest_results.xml", "/app/test_reports/iteration_1.json"],
+  "success_rate": {"backend": "25% (1/4 tests passed; 3 blocked at auth setup)", "frontend": "100% (auth screen render smoke test passed)"},
+  "seed_data_creation": "Attempted TEST_ temporary registrations; registration records may exist in the test database.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Credentials file is empty. Preview URL rendered auth screen at 375x667. Registration response had null dev_verification_token with email key configured.",
+  "rca_of_issue": "Auth regression setup asserts dev_verification_token. Backend line 105 intentionally returns it only when EMAIL_KEY is absent; backend .env has EMERGENT_EMAIL_KEY configured. Since no received email/token was available to the tester, verification cannot be exercised. This is an environment/integration testability gap rather than a confirmed password/JWT failure."
+}
