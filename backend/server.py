@@ -163,11 +163,14 @@ async def dashboard_data(user_id):
     previous_limits = [x for x in transactions if x["kind"] == "limit" and x["date"].startswith(previous_month)]
     previous_limit = max(previous_limits, key=lambda x: x["date"])["amount"] if previous_limits else 0
     budgets = await db.budgets.find({"user_id": user_id, "month": month}, {"_id": 0}).sort("category", 1).to_list(100)
+    cumulative_balance = income - expense
     for budget in budgets:
         budget["spent"] = sum(x["amount"] for x in transactions if x["kind"] == "expense" and x["category"] == budget["category"] and x["date"].startswith(month))
         budget["remaining"] = max(0, budget["amount"] - budget["spent"])
         budget["percent"] = min(100, round(budget["spent"] / budget["amount"] * 100))
-    return {"transactions": transactions, "positions": [x["name"] for x in pos], "bills": bills, "budgets": budgets, "summary": {"income": income, "expense": expense, "balance": income-expense, "month_expense": month_expense, "limit": limit, "limit_percent": min(100, round(month_expense/limit*100)) if limit else 0}, "previous_month": {"expense": previous_expense, "limit": previous_limit}}
+        budget["balance_after_budget"] = cumulative_balance - budget["amount"]
+    allocated_budget = sum(x["amount"] for x in budgets)
+    return {"transactions": transactions, "positions": [x["name"] for x in pos], "bills": bills, "budgets": budgets, "summary": {"income": income, "expense": expense, "balance": cumulative_balance, "allocated_budget": allocated_budget, "unallocated_balance": cumulative_balance - allocated_budget, "month_expense": month_expense, "limit": limit, "limit_percent": min(100, round(month_expense/limit*100)) if limit else 0}, "previous_month": {"expense": previous_expense, "limit": previous_limit}}
 
 @api.get("/dashboard")
 async def dashboard(user=Depends(current_user)):
