@@ -27,10 +27,12 @@ Aplikasi pencatatan keuangan pribadi berbahasa Indonesia dengan autentikasi emai
 - Tested API register → verify → login → transaction → dashboard balance/limit, plus preview auth/register navigation and lint checks.
 - Added dynamic current date, previous-month overspend logic, latest-limit selection, bill deletion action, and API URL fallback contract.
 - Fixed React Web preview crash `destroy is not a function` by wrapping async dashboard loaders inside synchronous `useEffect` callbacks.
+- Added period slicer (daily/weekly/monthly), transaction deletion, bill deletion, category budget CRUD, and per-category remaining/usage progress cards.
+- Iteration 2 API testing passed budget math, delete ownership isolation, and bill create/delete; missing bill IDs now correctly return 404.
 
 ## Prioritized backlog
 - P0: Production email delivery monitoring and deep-link verification/reset screens.
-- P1: Monthly chart visualization, edit/delete transactions, export CSV, and richer bill recurrence controls.
+- P1: Monthly chart visualization, edit transactions, export CSV, and richer bill recurrence controls.
 - P2: Push notifications, biometric unlock, multi-currency support, and shared household budgets.
 
 ## Next tasks

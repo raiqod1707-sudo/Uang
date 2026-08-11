@@ -1,0 +1,28 @@
+{
+  "summary": "Preview smoke and requested API flows tested. Current-date budget arithmetic, transaction/budget delete ownership isolation, and bill deletion passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/register", "issue": "Managed email integration returned 422 in backend logs; development verification token was still available, so API auth testing could proceed."},
+      {"endpoint": "/api/bills/{bill_id}", "issue": "DELETE returns 200 even when bill_id does not exist or belongs to another user; unlike transactions/budgets it does not report 404 or verify deletion."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Authenticated dashboard period slicer and UI CRUD", "issue": "Not exercised in this iteration because no static credentials exist and the managed email delivery path cannot be observed; API equivalents passed.", "affected_testIDs": ["auth-submit", "add-budget", "save-transaction", "save-bill"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_regression_iteration.py", "/app/backend/tests/test_iteration_2_requested_flows.py", "/app/test_reports/pytest/pytest_results.xml", "/app/test_reports/pytest/iteration_2_requested.xml", "/app/test_reports/iteration_2_auth.png"],
+  "action_items": ["Fix bill DELETE to filter ownership result and return 404 when no bill is deleted.", "Investigate managed email 422 response and ensure verification delivery is observable in preview.", "Run authenticated mobile UI tests for slicer navigation and delete buttons after email/token flow is available."],
+  "critical_code_review_comments": ["The reusable regression test hardcodes 2026-01 transaction dates; when runtime month differs, its limit assertion fails even though the API is correct. Use datetime.now in the test.", "Dashboard period filters affect displayed period totals while cumulative balance remains sourced from the unfiltered summary, matching the requirement."],
+  "updated_files": ["/app/backend/tests/test_iteration_2_requested_flows.py", "/app/test_reports/iteration_2.json", "/app/test_reports/pytest/iteration_2_requested.xml"],
+  "success_rate": {"backend": "100% (2/2 focused requested-flow tests; existing suite 75% with one stale-date assertion)", "frontend": "100% preview smoke (auth screen load and controls), authenticated flows not run"},
+  "seed_data_creation": "Temporary TEST_ users and records created by regression tests; records used in focused tests were deleted, user cleanup is not implemented.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "No static credentials in /app/memory/test_credentials.md. Preview URL loaded at 375x667 without React errors. Development verification token enabled despite email provider 422.",
+  "rca_of_issue": "Existing regression failure is caused by test dates fixed to 2026-01 while the backend computes the current month dynamically; it is test brittleness, not a confirmed balance bug. Email 422 is an external managed integration response logged by send_email and does not fail registration because delivery errors are intentionally swallowed."
+}

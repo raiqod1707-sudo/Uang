@@ -58,6 +58,11 @@ class BillIn(BaseModel):
     due_day: int = Field(ge=1, le=31)
     category: str = "Tagihan"
 
+class BudgetIn(BaseModel):
+    category: str = Field(min_length=1, max_length=80)
+    amount: float = Field(gt=0)
+    month: str = Field(pattern=r"^\d{4}-\d{2}$")
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
@@ -157,7 +162,12 @@ async def dashboard_data(user_id):
     previous_expense = sum(x["amount"] for x in transactions if x["kind"] == "expense" and x["date"].startswith(previous_month))
     previous_limits = [x for x in transactions if x["kind"] == "limit" and x["date"].startswith(previous_month)]
     previous_limit = max(previous_limits, key=lambda x: x["date"])["amount"] if previous_limits else 0
-    return {"transactions": transactions, "positions": [x["name"] for x in pos], "bills": bills, "summary": {"income": income, "expense": expense, "balance": income-expense, "month_expense": month_expense, "limit": limit, "limit_percent": min(100, round(month_expense/limit*100)) if limit else 0}, "previous_month": {"expense": previous_expense, "limit": previous_limit}}
+    budgets = await db.budgets.find({"user_id": user_id, "month": month}, {"_id": 0}).sort("category", 1).to_list(100)
+    for budget in budgets:
+        budget["spent"] = sum(x["amount"] for x in transactions if x["kind"] == "expense" and x["category"] == budget["category"] and x["date"].startswith(month))
+        budget["remaining"] = max(0, budget["amount"] - budget["spent"])
+        budget["percent"] = min(100, round(budget["spent"] / budget["amount"] * 100))
+    return {"transactions": transactions, "positions": [x["name"] for x in pos], "bills": bills, "budgets": budgets, "summary": {"income": income, "expense": expense, "balance": income-expense, "month_expense": month_expense, "limit": limit, "limit_percent": min(100, round(month_expense/limit*100)) if limit else 0}, "previous_month": {"expense": previous_expense, "limit": previous_limit}}
 
 @api.get("/dashboard")
 async def dashboard(user=Depends(current_user)):
@@ -180,11 +190,37 @@ async def add_transaction(data: TransactionIn, user=Depends(current_user)):
     await db.transactions.insert_one(doc)
     return public(doc)
 
+@api.delete("/transactions/{transaction_id}")
+async def delete_transaction(transaction_id: str, user=Depends(current_user)):
+    result = await db.transactions.delete_one({"transaction_id": transaction_id, "user_id": user["user_id"]})
+    if result.deleted_count == 0: raise HTTPException(404, "Transaksi tidak ditemukan")
+    return {"message": "Transaksi dihapus"}
+
 @api.post("/positions")
 async def add_position(data: PosIn, user=Depends(current_user)):
     if await db.positions.find_one({"user_id": user["user_id"], "name": data.name.strip()}, {"_id": 0}): raise HTTPException(409, "Pos sudah ada")
     doc = {"position_id": str(uuid.uuid4()), "user_id": user["user_id"], "name": data.name.strip(), "created_at": now_iso()}
     await db.positions.insert_one(doc); return public(doc)
+
+@api.delete("/positions/{position_name}")
+async def delete_position(position_name: str, user=Depends(current_user)):
+    result = await db.positions.delete_one({"user_id": user["user_id"], "name": position_name})
+    if result.deleted_count == 0: raise HTTPException(404, "Pos tidak ditemukan")
+    return {"message": "Pos dihapus"}
+
+@api.post("/budgets")
+async def add_budget(data: BudgetIn, user=Depends(current_user)):
+    doc = {"budget_id": str(uuid.uuid4()), "user_id": user["user_id"], **data.model_dump(), "created_at": now_iso()}
+    await db.budgets.update_one({"user_id": user["user_id"], "category": data.category.strip(), "month": data.month}, {"$set": doc}, upsert=True)
+    saved = await db.budgets.find_one({"budget_id": doc["budget_id"]}, {"_id": 0})
+    if not saved: saved = await db.budgets.find_one({"user_id": user["user_id"], "category": data.category.strip(), "month": data.month}, {"_id": 0})
+    return public(saved)
+
+@api.delete("/budgets/{budget_id}")
+async def delete_budget(budget_id: str, user=Depends(current_user)):
+    result = await db.budgets.delete_one({"budget_id": budget_id, "user_id": user["user_id"]})
+    if result.deleted_count == 0: raise HTTPException(404, "Anggaran tidak ditemukan")
+    return {"message": "Anggaran dihapus"}
 
 @api.post("/bills")
 async def add_bill(data: BillIn, user=Depends(current_user)):
@@ -193,7 +229,9 @@ async def add_bill(data: BillIn, user=Depends(current_user)):
 
 @api.delete("/bills/{bill_id}")
 async def delete_bill(bill_id: str, user=Depends(current_user)):
-    await db.bills.delete_one({"bill_id": bill_id, "user_id": user["user_id"]}); return {"message": "Tagihan dihapus"}
+    result = await db.bills.delete_one({"bill_id": bill_id, "user_id": user["user_id"]})
+    if result.deleted_count == 0: raise HTTPException(404, "Tagihan tidak ditemukan")
+    return {"message": "Tagihan dihapus"}
 
 @api.get("/me")
 async def me(user=Depends(current_user)): return {"user_id": user["user_id"], "name": user["name"], "email": user["email"]}
