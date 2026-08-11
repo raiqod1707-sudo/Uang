@@ -26,6 +26,7 @@ Aplikasi pencatatan keuangan pribadi berbahasa Indonesia dengan autentikasi emai
 - UI Expo modern dengan tema emerald/terracotta, IDR formatting, responsive preview, tab navigation, progress tracker, transaction list, custom position modal, bill management, and profile logout.
 - Tested API register → verify → login → transaction → dashboard balance/limit, plus preview auth/register navigation and lint checks.
 - Added dynamic current date, previous-month overspend logic, latest-limit selection, bill deletion action, and API URL fallback contract.
+- Fixed React Web preview crash `destroy is not a function` by wrapping async dashboard loaders inside synchronous `useEffect` callbacks.
 
 ## Prioritized backlog
 - P0: Production email delivery monitoring and deep-link verification/reset screens.
