@@ -6,9 +6,10 @@ from pydantic import BaseModel, EmailStr, Field
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Literal
-import os, uuid, secrets, logging, hashlib, httpx
+import os, uuid, secrets, logging, hashlib, httpx, calendar
 import bcrypt
 import jwt
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -19,6 +20,9 @@ EMAIL_BASE_URL = os.environ["EMAIL_BASE_URL"]
 EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "RupiahPulse")
 APP_ENV = os.environ.get("APP_ENV", "development")
+PUSH_BASE_URL = "https://integrations.emergentagent.com"
+PUSH_KEY = os.environ.get("EMERGENT_PUSH_KEY", "placeholder")
+_push_client = httpx.AsyncClient(base_url=PUSH_BASE_URL, headers={"X-Push-Key": PUSH_KEY}, timeout=10.0)
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
 app = FastAPI(title="RupiahPulse API")
@@ -63,6 +67,11 @@ class BudgetIn(BaseModel):
     amount: float = Field(gt=0)
     month: str = Field(pattern=r"^\d{4}-\d{2}$")
 
+class RegisterPushBody(BaseModel):
+    user_id: str
+    platform: str
+    device_token: str
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
@@ -98,6 +107,30 @@ async def send_email(to: str, subject: str, html: str):
     except Exception as exc:
         logger.warning("Email delivery failed: %s", exc)
         return False
+
+async def send_push(recipients, data, idempotency_key=None):
+    if not recipients: return
+    payload = {"recipients": recipients, "data": data}
+    if idempotency_key: payload["$idempotency_key"] = idempotency_key
+    resp = await _push_client.post("/api/v1/push/trigger", json=payload)
+    resp.raise_for_status()
+
+async def run_bill_reminders():
+    """Kirim push 7 & 3 hari sebelum jatuh tempo tagihan. Idempoten per (bill, bulan, offset)."""
+    today = datetime.now(timezone.utc).date()
+    bills = await db.bills.find({}, {"_id": 0}).to_list(2000)
+    for bill in bills:
+        days_in_month = calendar.monthrange(today.year, today.month)[1]
+        due = today.replace(day=min(bill["due_day"], days_in_month))
+        for offset in (7, 3):
+            if due - timedelta(days=offset) != today: continue
+            key = f"{bill['bill_id']}:{today.strftime('%Y-%m')}:{offset}"
+            if await db.reminders_sent.find_one({"key": key}): continue
+            try:
+                await send_push([bill["user_id"]], {"title": "Pengingat tagihan", "message": f"{bill['name']} ({money_idr(bill['amount'])}) jatuh tempo dalam {offset} hari (tanggal {bill['due_day']}).", "action_url": "/", "sound": "default"}, idempotency_key=key)
+                await db.reminders_sent.insert_one({"key": key, "sent_at": now_iso()})
+            except Exception as exc:
+                logger.warning("Bill reminder push failed (%s): %s", key, exc)
 
 @api.get("/")
 async def root(): return {"message": "RupiahPulse API aktif"}
@@ -193,6 +226,21 @@ async def add_transaction(data: TransactionIn, user=Depends(current_user)):
     await db.transactions.insert_one(doc)
     return public(doc)
 
+@api.put("/transactions/{transaction_id}")
+async def update_transaction(transaction_id: str, data: TransactionIn, user=Depends(current_user)):
+    result = await db.transactions.update_one({"transaction_id": transaction_id, "user_id": user["user_id"]}, {"$set": {**data.model_dump(), "updated_at": now_iso()}})
+    if result.matched_count == 0: raise HTTPException(404, "Transaksi tidak ditemukan")
+    saved = await db.transactions.find_one({"transaction_id": transaction_id}, {"_id": 0})
+    return public(saved)
+
+@api.post("/register-push", status_code=201)
+async def register_push(body: RegisterPushBody):
+    resp = await _push_client.post("/api/v1/push/users/register", json=body.model_dump())
+    if resp.status_code == 401: raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
+    if resp.status_code >= 500: raise HTTPException(502, "Push provider unavailable")
+    resp.raise_for_status()
+    return {"status": "registered"}
+
 @api.delete("/transactions/{transaction_id}")
 async def delete_transaction(transaction_id: str, user=Depends(current_user)):
     result = await db.transactions.delete_one({"transaction_id": transaction_id, "user_id": user["user_id"]})
@@ -257,5 +305,16 @@ async def me(user=Depends(current_user)): return {"user_id": user["user_id"], "n
 app.include_router(api)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+scheduler = AsyncIOScheduler(timezone="UTC")
+
+@app.on_event("startup")
+async def startup():
+    scheduler.add_job(run_bill_reminders, "cron", hour=1, minute=0, id="bill_reminders", replace_existing=True)
+    scheduler.start()
+    logger.info("Scheduler started: bill reminders daily 01:00 UTC (08:00 WIB)")
+
 @app.on_event("shutdown")
-async def shutdown(): client.close()
+async def shutdown():
+    scheduler.shutdown(wait=False)
+    await _push_client.aclose()
+    client.close()

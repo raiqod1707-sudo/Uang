@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 5 review verified. Backend: 8/8 pytest passing including new PUT /api/transactions/{id} (updates owned tx, 404 for nonexistent, 404 for other-user tx, response strips _id), /api/register-push route (validates body -> 422, returns 500 with placeholder EMERGENT_PUSH_KEY as expected), scheduler starts cleanly (GET /api/ 200, no startup crash in backend logs), and regression on register->verify->login->/api/dashboard, budgets copy-previous, and summary fields (balance, allocated_budget, unallocated_balance, balance_after_budget). Frontend (mobile 390x844): Auth->dashboard, donut expense-chart renders with legend sorted largest-first (Makan 800k, Transport 500k, Hiburan 250k, Kopi 150k), center shows total Rp 1.700.000; search-input filters (Kopi -> 1 transaksi); filter-income chip shows only income rows; edit-transaction-<id> opens modal, edit-save PUTs and dashboard reflects new amount/category; period-open-picker DatePickerModal picks picker-month-0 (Januari) + picker-apply -> label updates to Januari; day grid (picker-day-*) appears when period=Harian; export-report button visible on Profil tab; all four tabs (Dashboard/Input/Tagihan/Profil) load with 0 console errors and no red screen.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [], "react_native_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_5_new_features.py",
+    "/app/test_reports/pytest/iteration_5.xml",
+    "/app/test_reports/iteration_5_dashboard.jpeg"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py: register_push catches upstream 401 and re-raises as HTTPException(500) - this makes the placeholder-key preview state look like a server bug in logs. Consider returning a distinct 503/'push_not_configured' status so genuine 500s stay visible.",
+    "server.py: still uses deprecated @app.on_event('startup'/'shutdown'); migrate to FastAPI lifespan context.",
+    "FinanceApp.tsx (~555 lines with very long lines): consider splitting Dashboard/DatePickerModal/ExpenseDonut/Profile into separate files for maintainability.",
+    "FinanceApp.tsx Dashboard.saveEdit hardcodes target_amount:null; if the tx being edited had a target_amount, it will be silently wiped. Fine for expenses/income but worth guarding.",
+    "server.py delete_position still keys by position name, inconsistent with id-based delete for other resources (carried over from prior iteration)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_5_new_features.py",
+    "/app/test_reports/pytest/iteration_5.xml",
+    "/app/test_reports/iteration_5.json",
+    "/app/test_reports/iteration_5_dashboard.jpeg"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% smoke: auth, dashboard, donut sort, search, filter chips, edit tx PUT, month picker, day grid, export button, all tabs"},
+  "seed_data_creation": "Per-test TEST_ users created via /api/auth/register (dev_verification_token available while APP_ENV=development). UI smoke seeded 1 today-dated income (Gaji 5,000,000) and 4 expenses (Makan, Transport, Hiburan, Kopi). All transaction/budget/bill fixtures self-clean; users remain (no delete-user endpoint).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "PUT /api/transactions/{id} accepts full TransactionIn body (kind/amount/category/note/date, optional target_amount) and returns updated doc with _id stripped. /api/register-push returns 500 in preview because EMERGENT_PUSH_KEY='placeholder' (upstream 401 -> mapped to 500); this is expected and NOT a failure. APScheduler bill_reminders cron is registered daily 01:00 UTC. Frontend defaults period to current month, so seed transactions with today's ISO date when validating donut/legend/edit flows.",
+  "rca_of_issue": "N/A — no bug found. Note: EMERGENT_PUSH_KEY=placeholder in preview will produce ongoing '500 Internal Server Error' log lines for /api/register-push whenever the app calls it on mount; this is by design and will resolve at deploy time when the real key is injected."
+}

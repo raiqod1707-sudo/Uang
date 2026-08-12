@@ -9,6 +9,7 @@ Aplikasi pencatatan keuangan full-stack (Expo + FastAPI + MongoDB) dengan autent
 - Auth: JWT + verifikasi email (Emergent email integration)
 
 ## Fitur Terimplementasi
+- **[2026-08-12] Batch 6 fitur** (DONE): pemilih bulan/tanggal pada slicer; edit transaksi (`PUT /api/transactions/{id}` + modal); search & filter transaksi; donut chart pengeluaran (urut terbesar); ekspor laporan bulanan PDF (expo-print); push notification pengingat tagihan 7 & 3 hari sebelum jatuh tempo (register-push + send_push + APScheduler harian 01:00 UTC)
 - Auth login/register + verifikasi email + reset password (DONE)
 - **[2026-08-12] Perbaikan placeholder input hilang di build produksi** (DONE) — semua TextInput dibungkus wrapper `TInput` dengan `placeholderTextColor` eksplisit
 - **[2026-08-12] Anggaran per pos bersifat bulanan & reset otomatis** (DONE) — budget di-key per bulan; bulan baru mulai kosong; tombol "Salin batas bulan lalu" (`POST /api/budgets/copy-previous`)
