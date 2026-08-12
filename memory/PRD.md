@@ -10,6 +10,9 @@ Aplikasi pencatatan keuangan full-stack (Expo + FastAPI + MongoDB) dengan autent
 
 ## Fitur Terimplementasi
 - Auth login/register + verifikasi email + reset password (DONE)
+- **[2026-08-12] Perbaikan placeholder input hilang di build produksi** (DONE) — semua TextInput dibungkus wrapper `TInput` dengan `placeholderTextColor` eksplisit
+- **[2026-08-12] Anggaran per pos bersifat bulanan & reset otomatis** (DONE) — budget di-key per bulan; bulan baru mulai kosong; tombol "Salin batas bulan lalu" (`POST /api/budgets/copy-previous`)
+- **[2026-08-12] Deployment hardening** (DONE) — DB_NAME, JWT_SECRET, EMAIL_BASE_URL wajib dari env (tanpa fallback hardcode)
 - Saldo kumulatif statis (tidak terpengaruh slicer) (DONE)
 - Slicer periode Harian/Mingguan/Bulanan (DONE)
 - Form input universal (Pengeluaran/Pemasukan/Investasi/Batas) (DONE)

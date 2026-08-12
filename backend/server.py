@@ -13,9 +13,9 @@ import jwt
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ.get("DB_NAME", "rupiahpulse")
-JWT_SECRET = os.environ.get("JWT_SECRET", "rupiahpulse-local-secret-change-me")
-EMAIL_BASE_URL = "https://integrations.emergentagent.com"
+DB_NAME = os.environ["DB_NAME"]
+JWT_SECRET = os.environ["JWT_SECRET"]
+EMAIL_BASE_URL = os.environ["EMAIL_BASE_URL"]
 EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "RupiahPulse")
 APP_ENV = os.environ.get("APP_ENV", "development")
@@ -224,6 +224,21 @@ async def delete_budget(budget_id: str, user=Depends(current_user)):
     result = await db.budgets.delete_one({"budget_id": budget_id, "user_id": user["user_id"]})
     if result.deleted_count == 0: raise HTTPException(404, "Anggaran tidak ditemukan")
     return {"message": "Anggaran dihapus"}
+
+@api.post("/budgets/copy-previous")
+async def copy_previous_budgets(user=Depends(current_user)):
+    now = datetime.now(timezone.utc)
+    current_month = now.strftime("%Y-%m")
+    previous_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    prev_budgets = await db.budgets.find({"user_id": user["user_id"], "month": previous_month}, {"_id": 0}).to_list(200)
+    copied = 0
+    for b in prev_budgets:
+        exists = await db.budgets.find_one({"user_id": user["user_id"], "category": b["category"], "month": current_month})
+        if exists: continue
+        doc = {"budget_id": str(uuid.uuid4()), "user_id": user["user_id"], "category": b["category"], "amount": b["amount"], "month": current_month, "created_at": now_iso()}
+        await db.budgets.insert_one(doc)
+        copied += 1
+    return {"message": f"{copied} batas disalin", "copied": copied}
 
 @api.post("/bills")
 async def add_bill(data: BillIn, user=Depends(current_user)):
