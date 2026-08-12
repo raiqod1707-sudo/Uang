@@ -48,6 +48,19 @@ async function registerForPush(userId: string) {
   } catch { /* push best-effort */ }
 }
 
+function buildReportHtml(name: string, periodLabel: string, rows: any[], budgets: any[], balance: number) {
+  const income = rows.filter((x: any) => x.kind === "income" || x.kind === "investment").reduce((a: number, x: any) => a + x.amount, 0);
+  const expense = rows.filter((x: any) => x.kind === "expense").reduce((a: number, x: any) => a + x.amount, 0);
+  const trRows = rows.map((x: any) => `<tr><td>${x.date}</td><td>${x.category}</td><td>${kinds.find(k => k.key === x.kind)?.label || x.kind}</td><td style="text-align:right;color:${x.kind === "expense" ? "#C85A32" : "#0F5132"}">${x.kind === "expense" ? "-" : "+"}${money(x.amount)}</td><td>${x.note || ""}</td></tr>`).join("");
+  const budRows = (budgets || []).map((b: any) => `<tr><td>${b.category}</td><td style="text-align:right">${money(b.spent)}</td><td style="text-align:right">${money(b.amount)}</td></tr>`).join("");
+  return `<html><head><meta charset="utf-8"><style>body{font-family:-apple-system,Helvetica,Arial;padding:28px;color:#1E293B}h1{color:#0F5132;margin:0}h2{color:#0F5132;font-size:16px;margin:22px 0 8px;border-bottom:2px solid #E5F1E9;padding-bottom:6px}.meta{color:#64748B;margin-top:4px}.cards{display:flex;gap:12px;margin-top:16px}.card{flex:1;background:#F4F8F5;border-radius:12px;padding:14px}.card .l{color:#64748B;font-size:12px}.card .v{font-size:18px;font-weight:800;margin-top:4px}table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}th,td{padding:8px;border-bottom:1px solid #E2E8F0;text-align:left}th{background:#E5F1E9;color:#0F5132}</style></head><body><h1>Laporan Keuangan RupiahPulse</h1><div class="meta">${name} · ${periodLabel}</div><div class="cards"><div class="card"><div class="l">Saldo Total (Kumulatif)</div><div class="v">${money(balance)}</div></div><div class="card"><div class="l">Total Pemasukan</div><div class="v" style="color:#0F5132">${money(income)}</div></div><div class="card"><div class="l">Total Pengeluaran</div><div class="v" style="color:#C85A32">${money(expense)}</div></div></div>${budRows ? `<h2>Anggaran per Pos</h2><table><tr><th>Pos</th><th style="text-align:right">Terpakai</th><th style="text-align:right">Batas</th></tr>${budRows}</table>` : ""}<h2>Riwayat Transaksi Pemasukan &amp; Pengeluaran (${rows.length})</h2><table><tr><th>Tanggal</th><th>Kategori</th><th>Jenis</th><th style="text-align:right">Nominal</th><th>Catatan</th></tr>${trRows || '<tr><td colspan="5">Belum ada transaksi pada periode ini.</td></tr>'}</table></body></html>`;
+}
+
+async function doExport(html: string) {
+  if (Platform.OS === "web") { await Print.printAsync({ html }); }
+  else { const { uri } = await Print.printToFileAsync({ html }); if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Laporan RupiahPulse" }); }
+}
+
 function Auth({ onLogin }: any) {
   const [mode, setMode] = useState("login");
   const [name, setName] = useState("");
@@ -212,6 +225,9 @@ function Dashboard({ token, user, data, load }: any) {
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState("all");
   const [editing, setEditing] = useState<any>(null);
+  const [editBudget, setEditBudget] = useState<any>(null);
+  const [editBudgetAmount, setEditBudgetAmount] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -238,6 +254,19 @@ function Dashboard({ token, user, data, load }: any) {
       await request(`/transactions/${editing.transaction_id}`, { method: "PUT", body: JSON.stringify({ kind: editing.kind, amount: Number(editing.amount), category: editing.category, note: editing.note, date: editing.date, target_amount: null }) }, token);
       setEditing(null); load();
     } catch (e: any) { Alert.alert("Gagal menyimpan", e.message); }
+  };
+  const saveEditBudget = async () => {
+    try {
+      await request("/budgets", { method: "POST", body: JSON.stringify({ category: editBudget.category, amount: Number(editBudgetAmount), month: monthKey(new Date()) }) }, token);
+      setEditBudget(null); load();
+    } catch (e: any) { Alert.alert("Gagal menyimpan", e.message); }
+  };
+  const periodLabel = period === "day" ? anchor.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : period === "week" ? `Minggu ${anchor.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}` : `${MONTHS[anchor.getMonth()]} ${anchor.getFullYear()}`;
+  const exportPdf = async () => {
+    setExporting(true);
+    try { await doExport(buildReportHtml(user.name, periodLabel, filtered, data.budgets, data.summary.balance)); }
+    catch (e: any) { Alert.alert("Gagal ekspor", e.message); }
+    finally { setExporting(false); }
   };
 
   return (
@@ -273,15 +302,19 @@ function Dashboard({ token, user, data, load }: any) {
       {data.budgets.length === 0 && <Text style={s.muted}>Belum ada batas kategori untuk {monthKey(new Date())}.</Text>}
       {data.budgets.map((b: any) => (
         <View style={s.budget} key={b.budget_id}>
-          <View style={s.sectionHead}><Text style={s.txName}>{b.category}</Text><Text style={s.txAmount}>{money(b.remaining)} tersisa</Text></View>
+          <View style={s.sectionHead}><Text style={s.txName}>{b.category}</Text><View style={s.budgetHeadRight}><Text style={s.txAmount}>{money(b.remaining)} tersisa</Text><Pressable testID={`edit-budget-${b.budget_id}`} onPress={() => { setEditBudget(b); setEditBudgetAmount(String(b.amount)); }} style={s.rowBtn}><Ionicons name="create-outline" size={18} color="#0F5132" /></Pressable></View></View>
           <View style={s.progressTrack}><View style={[s.progress, { width: `${b.percent}%` }]} /></View>
           <Text style={s.txNote}>{money(b.spent)} dari {money(b.amount)} terpakai</Text>
           <View style={s.balanceAfterBox}><Ionicons name="wallet-outline" size={14} color="#516A5D" /><Text testID={`balance-after-${b.budget_id}`} style={s.balanceAfterText}>Sisa saldo kumulatif setelah pos ini: {money(b.balance_after_budget)}</Text></View>
-          <Pressable onPress={async () => { await request(`/budgets/${b.budget_id}`, { method: "DELETE" }, token); load(); }}><Text style={s.deleteText}>Hapus batas</Text></Pressable>
+          <View style={s.budgetActions}>
+            <Pressable testID={`edit-budget-link-${b.budget_id}`} onPress={() => { setEditBudget(b); setEditBudgetAmount(String(b.amount)); }}><Text style={s.editText}>Ubah nominal</Text></Pressable>
+            <Pressable testID={`delete-budget-${b.budget_id}`} onPress={async () => { await request(`/budgets/${b.budget_id}`, { method: "DELETE" }, token); load(); }}><Text style={s.deleteText}>Hapus batas</Text></Pressable>
+          </View>
         </View>
       ))}
 
-      <View style={s.sectionHead}><Text style={s.h3}>Riwayat transaksi</Text><Text style={s.muted}>{visible.length} transaksi</Text></View>
+      <View style={s.sectionHead}><Text style={s.h3}>Riwayat transaksi</Text><Pressable testID="export-dashboard" onPress={exportPdf} style={s.exportLink}>{exporting ? <ActivityIndicator color="#0F5132" size="small" /> : <><Ionicons name="download-outline" size={16} color="#0F5132" /><Text style={s.link}>Ekspor PDF</Text></>}</Pressable></View>
+      <Text style={s.hint}>Ekspor berisi pemasukan &amp; pengeluaran periode: {periodLabel}</Text>
       <View style={s.searchBox}><Ionicons name="search" size={18} color="#94A3B8" /><TInput testID="search-input" style={s.searchInput} placeholder="Cari kategori atau catatan..." value={search} onChangeText={setSearch} />{search !== "" && <Pressable testID="search-clear" onPress={() => setSearch("")}><Ionicons name="close-circle" size={18} color="#94A3B8" /></Pressable>}</View>
       <ScrollView horizontal contentContainerStyle={s.chipRowContent} showsHorizontalScrollIndicator={false} style={s.chipRow}>
         {FILTERS.map((f) => (
@@ -310,6 +343,17 @@ function Dashboard({ token, user, data, load }: any) {
           <View style={s.previewBox}><Text style={s.previewLabel}>Sisa saldo kumulatif setelah pos ini</Text><Text testID="budget-preview" style={[s.previewValue, { color: (data.summary.balance - Number(amount || 0)) < 0 ? "#C85A32" : "#0F5132" }]}>{money(data.summary.balance - Number(amount || 0))}</Text><Text style={s.previewMeta}>Dari saldo kumulatif {money(data.summary.balance)}</Text></View>
           <Pressable testID="budget-save" style={s.primary} onPress={saveBudget}><Text style={s.primaryText}>Simpan batas</Text></Pressable>
           <Pressable onPress={() => setBudgetOpen(false)} style={s.cancel}><Text style={s.muted}>Batal</Text></Pressable>
+        </View></View>
+      </Modal>
+
+      <Modal transparent visible={!!editBudget} animationType="fade" onRequestClose={() => setEditBudget(null)}>
+        <View style={s.modal}><View style={s.modalCard}>
+          <Text style={s.h2}>Ubah batas {editBudget?.category}</Text>
+          <Text style={s.muted}>Perbarui nominal batas tanpa menghapus lalu membuat ulang.</Text>
+          <TInput testID="edit-budget-amount" style={s.input} placeholder="Nominal batas" keyboardType="numeric" value={editBudgetAmount} onChangeText={setEditBudgetAmount} />
+          <View style={s.previewBox}><Text style={s.previewLabel}>Sisa saldo kumulatif setelah pos ini</Text><Text testID="edit-budget-preview" style={[s.previewValue, { color: (data.summary.balance - Number(editBudgetAmount || 0)) < 0 ? "#C85A32" : "#0F5132" }]}>{money(data.summary.balance - Number(editBudgetAmount || 0))}</Text></View>
+          <Pressable testID="edit-budget-save" style={s.primary} onPress={saveEditBudget}><Text style={s.primaryText}>Simpan perubahan</Text></Pressable>
+          <Pressable onPress={() => setEditBudget(null)} style={s.cancel}><Text style={s.muted}>Batal</Text></Pressable>
         </View></View>
       </Modal>
 
@@ -379,13 +423,8 @@ function Profile({ user, data, logout }: any) {
     try {
       const month = monthKey(new Date());
       const rows = data.transactions.filter((x: any) => x.date.startsWith(month));
-      const income = rows.filter((x: any) => x.kind === "income" || x.kind === "investment").reduce((a: number, x: any) => a + x.amount, 0);
-      const expense = rows.filter((x: any) => x.kind === "expense").reduce((a: number, x: any) => a + x.amount, 0);
-      const trRows = rows.map((x: any) => `<tr><td>${x.date}</td><td>${x.category}</td><td>${kinds.find(k => k.key === x.kind)?.label || x.kind}</td><td style="text-align:right">${money(x.amount)}</td><td>${x.note || ""}</td></tr>`).join("");
-      const budRows = (data.budgets || []).map((b: any) => `<tr><td>${b.category}</td><td style="text-align:right">${money(b.spent)}</td><td style="text-align:right">${money(b.amount)}</td></tr>`).join("");
-      const html = `<html><head><meta charset="utf-8"><style>body{font-family:-apple-system,Helvetica,Arial;padding:28px;color:#1E293B}h1{color:#0F5132;margin:0}h2{color:#0F5132;font-size:16px;margin:22px 0 8px;border-bottom:2px solid #E5F1E9;padding-bottom:6px}.meta{color:#64748B;margin-top:4px}.cards{display:flex;gap:12px;margin-top:16px}.card{flex:1;background:#F4F8F5;border-radius:12px;padding:14px}.card .l{color:#64748B;font-size:12px}.card .v{font-size:18px;font-weight:800;margin-top:4px}table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}th,td{padding:8px;border-bottom:1px solid #E2E8F0;text-align:left}th{background:#E5F1E9;color:#0F5132}</style></head><body><h1>Laporan Keuangan RupiahPulse</h1><div class="meta">${user.name} · ${MONTHS[new Date().getMonth()]} ${new Date().getFullYear()}</div><div class="cards"><div class="card"><div class="l">Saldo Total (Kumulatif)</div><div class="v">${money(data.summary.balance)}</div></div><div class="card"><div class="l">Pemasukan Bulan Ini</div><div class="v" style="color:#0F5132">${money(income)}</div></div><div class="card"><div class="l">Pengeluaran Bulan Ini</div><div class="v" style="color:#C85A32">${money(expense)}</div></div></div>${budRows ? `<h2>Anggaran per Pos</h2><table><tr><th>Pos</th><th style="text-align:right">Terpakai</th><th style="text-align:right">Batas</th></tr>${budRows}</table>` : ""}<h2>Rincian Transaksi (${rows.length})</h2><table><tr><th>Tanggal</th><th>Kategori</th><th>Jenis</th><th style="text-align:right">Nominal</th><th>Catatan</th></tr>${trRows || '<tr><td colspan="5">Belum ada transaksi bulan ini.</td></tr>'}</table></body></html>`;
-      if (Platform.OS === "web") { await Print.printAsync({ html }); }
-      else { const { uri } = await Print.printToFileAsync({ html }); if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Laporan RupiahPulse" }); }
+      const label = `${MONTHS[new Date().getMonth()]} ${new Date().getFullYear()}`;
+      await doExport(buildReportHtml(user.name, label, rows, data.budgets, data.summary.balance));
     } catch (e: any) { Alert.alert("Gagal ekspor", e.message); } finally { setBusy(false); }
   };
   return (
@@ -500,6 +539,10 @@ const s = StyleSheet.create({
   progressTrack: { height: 9, backgroundColor: "#E2E8F0", borderRadius: 8, overflow: "hidden" },
   progress: { height: "100%", backgroundColor: "#C85A32", borderRadius: 8 },
   budget: { backgroundColor: "#FFF", borderRadius: 16, padding: 15, marginTop: 8 },
+  budgetHeadRight: { flexDirection: "row", alignItems: "center", gap: 6 },
+  budgetActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
+  editText: { color: "#0F5132", fontWeight: "700", fontSize: 12 },
+  exportLink: { flexDirection: "row", alignItems: "center", gap: 4 },
   allocCard: { backgroundColor: "#E5F1E9", borderRadius: 16, padding: 16, marginTop: 8 },
   allocRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   allocLabel: { color: "#516A5D", fontSize: 13, fontWeight: "600" },
